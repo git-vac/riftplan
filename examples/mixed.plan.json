@@ -1,0 +1,64 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {
+      "address": "aws_iam_role_policy.billing_exporter",
+      "mode": "managed",
+      "type": "aws_iam_role_policy",
+      "name": "billing_exporter",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "id": "billing-exporter:billing-exporter-read",
+          "name": "billing-exporter-read",
+          "name_prefix": "",
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"DailyReports\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::example-billing-ledger/daily-reports/*\"}]}",
+          "role": "billing-exporter"
+        },
+        "after": {
+          "id": "billing-exporter:billing-exporter-read",
+          "name": "billing-exporter-read",
+          "name_prefix": "",
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Action\":\"s3:GetObject\",\"Effect\":\"Allow\",\"Resource\":\"arn:aws:s3:::example-billing-ledger/daily-reports/*\",\"Sid\":\"DailyReports\"},{\"Action\":\"s3:GetObject\",\"Effect\":\"Allow\",\"Resource\":\"arn:aws:s3:::example-billing-ledger/archived-invoices/*\",\"Sid\":\"ArchivedInvoices\"}]}",
+          "role": "billing-exporter"
+        },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "aws_iam_role_policy.billing_exporter_runtime",
+      "mode": "managed",
+      "type": "aws_iam_role_policy",
+      "name": "billing_exporter_runtime",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "id": "billing-exporter:billing-exporter-read",
+          "name": "billing-exporter-read",
+          "name_prefix": "",
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"DailyReports\",\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::example-billing-ledger/daily-reports/*\"}]}",
+          "role": "billing-exporter"
+        },
+        "after": {
+          "id": "billing-exporter:billing-exporter-read",
+          "name": "billing-exporter-read",
+          "name_prefix": "",
+          "role": "billing-exporter"
+        },
+        "after_unknown": {
+          "policy": true
+        },
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

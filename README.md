@@ -1,25 +1,29 @@
+<img src="docs/logo.png" alt="Riftplan logo" width="104" height="104">
+
 # Riftplan
 
-A Terraform pull request changes an IAM statement. Which workload gains which permission, on which resource, and does anyone expect it to have that access?
+Review a Terraform IAM change offline. Riftplan shows which permissions an inline AWS role policy would add or remove, which workload owns the role, and whether the new scope exceeds its approved inventory.
 
-Riftplan is a proposed reviewer for infrastructure changes. It connects a permission change to the workload names and resource addresses a platform team already uses in code review.
+> The billing exporter’s inline identity policy would newly allow `s3:GetObject` on the `archived-invoices/` prefix. Its approved inventory entry covers `daily-reports/` only.
 
-**Status — design brief.** The initial scope is AWS workload roles and S3 identity policies.
+## Quickstart
 
-## A review someone can act on
+From the repository root, build with Go 1.25 or download a [release binary](https://github.com/git-vac/riftplan/releases/latest) and run it against the example inputs.
 
-A billing exporter may read objects under the daily reports prefix. A proposed change extends that permission to archived invoices. The review should identify the role, action, newly covered prefix, source policy and matching ownership declaration. It should also distinguish a broader identity policy from effective access, which may depend on bucket policies, organization controls and other inputs.
+```sh
+go build -o riftplan ./cmd/riftplan
+./riftplan review --plan examples/widening.plan.json --inventory examples/workloads.json > review.md
+./riftplan review --plan examples/widening.plan.json --inventory examples/workloads.json --format json > review.json
+```
 
-## First release
+Both reviews exit **1** because the example adds a scope outside declared intent. Open `review.md` or read the [generated example](examples/widening.review.md). On Windows, build to `riftplan.exe` and invoke `./riftplan.exe`.
 
-1. Read a saved Terraform plan in JSON and an explicit inventory mapping workload names to roles and approved resource scopes.
-2. Compare a documented subset of IAM statements across the planned change. Return an unknown result when required values are unresolved or a policy construct is unsupported.
-3. Produce a Markdown review and machine-readable result. Pair the permission-widening fixture with a narrowing change and a harmless statement reorder.
+| Exit | Meaning |
+| --- | --- |
+| 0 | Completed within supported coverage. No new scope outside intent was confirmed. |
+| 1 | Completed with new scope outside approved intent. |
+| 2 | Incomplete, invalid, or a CLI error. Any confirmed findings remain in the report. |
 
-The release passes when a reviewer can trace each conclusion back to an input, and when unsupported cases remain visible in CI. An optional AWS validation mode can compare the old and new identity policies using Access Analyzer. Its custom checks incur AWS charges.
+Riftplan compares unconditional `s3:GetObject` and `s3:ListBucket` allows per managed `aws_iam_role_policy` and role. Effective AWS access depends on additional policies and controls. The binary and tests run without Terraform, AWS credentials, or an AWS account.
 
-## Proposed stack
-
-Use **Go** for a standalone CLI, typed plan decoding and fixture tests. Use **Terraform plan JSON** as the input contract and **AWS SDK for Go v2** for optional validation. Start with a Markdown artifact in **GitHub Actions**. A GitHub App becomes useful when teams need centrally installed review policies across repositories.
-
-[AWS custom policy checks](https://docs.aws.amazon.com/IAM/latest/UserGuide/access-analyzer-custom-policy-checks.html)
+[Input schema, policy grammar, evidence and mixed-result example](docs/review.md) · [Terraform fixture and provenance](examples/README.md)

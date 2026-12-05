@@ -1,0 +1,51 @@
+name: Build release assets
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  assets:
+    name: Build and attach binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - run: go test ./...
+      - name: Package binaries and checksums
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir dist package
+          for os in linux darwin windows; do
+            for arch in amd64 arm64; do
+              name=riftplan
+              archive="dist/riftplan_${TAG}_${os}_${arch}"
+              if [[ "$os" == windows ]]; then
+                name=riftplan.exe
+              fi
+              GOOS="$os" GOARCH="$arch" go build -trimpath -ldflags "-X main.version=$TAG" -o "package/$name" ./cmd/riftplan
+              if [[ "$os" == windows ]]; then
+                zip -j "$archive.zip" "package/$name"
+              else
+                tar -czf "$archive.tar.gz" -C package "$name"
+              fi
+            done
+          done
+          (cd dist && sha256sum ./*.tar.gz ./*.zip > SHA256SUMS)
+      - name: Attach assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" dist/* --clobber
