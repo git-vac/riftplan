@@ -24,9 +24,11 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - run: go build -trimpath -o riftplan ./cmd/riftplan
-      - name: Check generated Markdown
+      - name: Check generated reviews
         run: |
-          status=0
-          ./riftplan review --plan examples/widening.plan.json --inventory examples/workloads.json > review.md || status=$?
-          test "$status" -eq 1
-          diff -u examples/widening.review.md review.md
+          for example in widening attachment; do
+            status=0
+            ./riftplan review --plan "examples/$example.plan.json" --inventory examples/workloads.json > review.md || status=$?
+            test "$status" -eq 1
+            diff -u "examples/$example.review.md" review.md
+          done

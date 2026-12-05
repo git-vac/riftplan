@@ -33,6 +33,7 @@ func TestBinaryReview(t *testing.T) {
 	if err := os.WriteFile(empty, []byte(`{"format_version":"1.0","planned_values":{}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
+	equivalent := equivalentAttachmentPlan(t, filepath.Join(examples, "attachment.plan.json"))
 	for _, tt := range []struct {
 		name, path, format, status, text string
 		exit                             int
@@ -43,6 +44,10 @@ func TestBinaryReview(t *testing.T) {
 		{"mixed", filepath.Join(examples, "mixed.plan.json"), "json", "incomplete", "policy is unknown at plan time", 2, true},
 		{"malformed", invalid, "json", "invalid", "invalid JSON", 2, false},
 		{"clean", empty, "json", "complete", "", 0, false},
+		{"attachment markdown", filepath.Join(examples, "attachment.plan.json"), "markdown", "", "billing exporter would newly gain `s3:GetObject`", 1, true},
+		{"attachment JSON", filepath.Join(examples, "attachment.plan.json"), "json", "complete", "plan#/resource_changes/0/change/after/policy", 1, true},
+		{"attachment unknown", filepath.Join(examples, "attachment-unknown.plan.json"), "json", "incomplete", "policy_arn is unknown at plan time", 2, false},
+		{"attachment equivalence", equivalent, "markdown", "", "No semantic change in the supported managed-policy allowances", 0, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cmd := exec.Command(binary, "review", "--plan", tt.path, "--inventory", inventory, "--format", tt.format)
@@ -69,4 +74,44 @@ func TestBinaryReview(t *testing.T) {
 			}
 		})
 	}
+}
+
+func equivalentAttachmentPlan(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan struct {
+		Version string `json:"format_version"`
+		Changes []struct {
+			Address string         `json:"address"`
+			Type    string         `json:"type"`
+			Mode    string         `json:"mode"`
+			Change  map[string]any `json:"change"`
+		} `json:"resource_changes"`
+	}
+	if err := json.Unmarshal(data, &plan); err != nil {
+		t.Fatal(err)
+	}
+	for _, resource := range plan.Changes {
+		after := resource.Change["after"].(map[string]any)
+		switch resource.Type {
+		case "aws_iam_policy":
+			resource.Change["actions"] = []string{"update"}
+			after["policy"] = "\n   " + after["policy"].(string) + "\n"
+		case "aws_iam_role_policy_attachment":
+			resource.Change["actions"] = []string{"no-op"}
+			resource.Change["before"] = after
+		}
+	}
+	data, err = json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(t.TempDir(), "equivalent.json")
+	if err := os.WriteFile(output, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return output
 }

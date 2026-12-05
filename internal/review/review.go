@@ -17,23 +17,28 @@ const (
 const supportedScope = "Per managed aws_iam_role_policy and role, for supported S3 Allow statements. Effective AWS access depends on additional policies and controls."
 
 type Report struct {
-	SchemaVersion   int            `json:"schema_version"`
-	Status          string         `json:"status"`
-	Scope           string         `json:"scope"`
-	OutsideApproved bool           `json:"outside_approved"`
-	Reviews         []PolicyReview `json:"reviews"`
-	OutsideCoverage []Excluded     `json:"outside_coverage"`
-	Issues          []Issue        `json:"issues"`
+	SchemaVersion   int                   `json:"schema_version"`
+	Status          string                `json:"status"`
+	Scope           string                `json:"scope"`
+	OutsideApproved bool                  `json:"outside_approved"`
+	Reviews         []PolicyReview        `json:"reviews"`
+	ManagedPolicies []ManagedPolicyReview `json:"managed_policy_reviews,omitempty"`
+	OutsideCoverage []Excluded            `json:"outside_coverage"`
+	Issues          []Issue               `json:"issues"`
 }
 
 type PolicyReview struct {
-	Address         string             `json:"address"`
-	PreviousAddress string             `json:"previous_address,omitempty"`
-	ChangeRef       string             `json:"change_ref"`
-	Actions         []string           `json:"terraform_actions"`
-	Role            string             `json:"role,omitempty"`
-	Before          Snapshot           `json:"before"`
-	After           Snapshot           `json:"after"`
+	Address         string   `json:"address"`
+	PreviousAddress string   `json:"previous_address,omitempty"`
+	ChangeRef       string   `json:"change_ref"`
+	Actions         []string `json:"terraform_actions"`
+	Role            string   `json:"role,omitempty"`
+	Before          Snapshot `json:"before"`
+	After           Snapshot `json:"after"`
+	Outcome
+}
+
+type Outcome struct {
 	Inventory       *InventoryEvidence `json:"inventory,omitempty"`
 	Coverage        string             `json:"coverage"`
 	PolicyChange    string             `json:"policy_change"`
@@ -116,48 +121,56 @@ func Analyze(planData, inventoryData []byte) Report {
 	if len(report.Issues) > 0 {
 		report.Status = "incomplete"
 	}
+	var managed []managedChange
 	for i, change := range changes {
 		ref := fmt.Sprintf("plan#/resource_changes/%d", i)
-		if change.Mode != "managed" || change.Type != "aws_iam_role_policy" {
+		switch {
+		case change.Mode == "managed" && change.Type == "aws_iam_role_policy":
+			for _, result := range reviewChange(change, ref, inventory) {
+				report.Reviews = append(report.Reviews, result)
+				report.record(result.Outcome)
+			}
+		case change.Mode == "managed" && (change.Type == "aws_iam_policy" || change.Type == "aws_iam_role_policy_attachment"):
+			managed = append(managed, managedChange{resourceChange: change, ref: ref + "/change"})
+		default:
 			report.OutsideCoverage = append(report.OutsideCoverage, Excluded{
 				Address: change.Address, Ref: ref,
 				Reason: "Outside supported resource coverage. This does not affect a comparison of the listed inline policies.",
 			})
-			continue
-		}
-		for _, result := range reviewChange(change, ref, inventory) {
-			report.Reviews = append(report.Reviews, result)
-			if len(result.OutsideApproved) > 0 {
-				report.OutsideApproved = true
-			}
-			if len(result.Issues) > 0 {
-				report.Status = "incomplete"
-			}
 		}
 	}
+	report.reviewManaged(managed, inventory)
 	return report
+}
+
+func (r *Report) record(result Outcome) {
+	r.OutsideApproved = r.OutsideApproved || len(result.OutsideApproved) > 0
+	if len(result.Issues) > 0 {
+		r.Status = "incomplete"
+	}
+}
+
+func newOutcome() Outcome {
+	return Outcome{
+		Coverage: "incomplete", PolicyChange: "unknown", Intent: "unknown",
+		Added: []ScopeDelta{}, Removed: []ScopeDelta{}, OutsideApproved: []ScopeDelta{}, Issues: []Issue{},
+	}
 }
 
 func reviewChange(change resourceChange, ref string, inventory inventoryFile) []PolicyReview {
 	ref += "/change"
 	base := PolicyReview{
 		Address: change.Address, PreviousAddress: change.PreviousAddress, ChangeRef: ref,
-		Coverage: "incomplete", PolicyChange: "unknown", Intent: "unknown",
-		Added: []ScopeDelta{}, Removed: []ScopeDelta{}, OutsideApproved: []ScopeDelta{}, Issues: []Issue{},
+		Outcome: newOutcome(),
 	}
-	var actions []string
-	_ = json.Unmarshal(change.Change["actions"], &actions)
-	switch {
-	case len(actions) == 1 && slices.Contains([]string{"create", "delete", "update", "no-op"}, actions[0]),
-		slices.Equal(actions, []string{"create", "delete"}),
-		slices.Equal(actions, []string{"delete", "create"}):
-		base.Actions = actions
-	default:
+	actions := supportedActions(change)
+	if actions == nil {
 		base.Issues = append(base.Issues, Issue{Ref: ref + "/actions", Reason: "Terraform actions are outside supported coverage"})
 		base.Before = snapshotRefs(ref, "before", "unreviewed")
 		base.After = snapshotRefs(ref, "after", "unreviewed")
 		return []PolicyReview{base}
 	}
+	base.Actions = actions
 	before, beforeIssues := readSnapshot(change.Change, ref, "before", actions[0] == "create" && len(actions) == 1)
 	after, afterIssues := readSnapshot(change.Change, ref, "after", actions[0] == "delete" && len(actions) == 1)
 	// Withhold comparisons across redaction markers even if one side has the
@@ -204,15 +217,19 @@ func reviewChange(change resourceChange, ref string, inventory inventoryFile) []
 
 func compareRole(result *PolicyReview, inventory inventoryFile) {
 	canCompare := len(result.Issues) == 0
-	result.Inventory = resolveOwner(result, inventory)
+	result.resolveOwner(result.Role, inventory)
 	if !canCompare {
 		return
 	}
 	before := grantsForRole(result.Before, result.Role)
 	after := grantsForRole(result.After, result.Role)
+	result.compareGrants(before, after, result.Actions[0] == "no-op", result.ChangeRef)
+}
+
+func (result *Outcome) compareGrants(before, after []Permission, noOp bool, ref string) {
 	added, removed := difference(after, before), difference(before, after)
-	if result.Actions[0] == "no-op" && (len(added) > 0 || len(removed) > 0) {
-		result.Issues = append(result.Issues, Issue{Ref: result.ChangeRef, Reason: "Terraform no-op snapshots have different supported permissions"})
+	if noOp && (len(added) > 0 || len(removed) > 0) {
+		result.Issues = append(result.Issues, Issue{Ref: ref, Reason: "Terraform no-op snapshots have different supported permissions"})
 		return
 	}
 	result.Coverage = "policy_delta"
@@ -247,20 +264,25 @@ func compareRole(result *PolicyReview, inventory inventoryFile) {
 }
 
 func grantsForRole(side Snapshot, role string) []Permission {
-	var grants []Permission
 	if side.Role == role {
-		for _, statement := range side.Statements {
-			grants = append(grants, statement.Grants...)
-		}
+		return statementGrants(side.Statements)
+	}
+	return nil
+}
+
+func statementGrants(statements []Statement) []Permission {
+	var grants []Permission
+	for _, statement := range statements {
+		grants = append(grants, statement.Grants...)
 	}
 	return grants
 }
 
-func resolveOwner(result *PolicyReview, inventory inventoryFile) *InventoryEvidence {
+func (result *Outcome) resolveOwner(role string, inventory inventoryFile) {
 	var matches []string
 	var owner *InventoryEvidence
 	for i, entry := range inventory.Workloads {
-		if entry.Role == result.Role {
+		if entry.Role == role {
 			ref := fmt.Sprintf("inventory#/workloads/%d", i)
 			matches = append(matches, ref)
 			owner = &InventoryEvidence{Ref: ref, Workload: entry.Workload, Approved: entry.Approved}
@@ -270,13 +292,12 @@ func resolveOwner(result *PolicyReview, inventory inventoryFile) *InventoryEvide
 	case 0:
 		result.Issues = append(result.Issues, Issue{Ref: "inventory#/workloads", Reason: "missing workload mapping for this role"})
 	case 1:
-		return owner
+		result.Inventory = owner
 	default:
 		result.Issues = append(result.Issues, Issue{
 			Ref: "inventory#/workloads", Reason: "ambiguous role mapping at " + strings.Join(matches, ", "),
 		})
 	}
-	return nil
 }
 
 func roleResolved(side Snapshot) bool {
@@ -297,20 +318,18 @@ func snapshotRefs(ref, side, state string) Snapshot {
 func readSnapshot(change map[string]json.RawMessage, ref, side string, expectAbsent bool) (Snapshot, []Issue) {
 	snapshot := snapshotRefs(ref, side, "missing")
 	var issues []Issue
-	raw := change[side]
-	var attributes map[string]json.RawMessage
-	attributeError := json.Unmarshal(raw, &attributes)
+	attributes, snapshotIssue := snapshotValues(change[side], ref+"/"+side, expectAbsent)
 	role, roleState, roleIssue := readAttribute(change, attributes, ref, side, "role", expectAbsent)
-	policy, policyState, policyIssue := readAttribute(change, attributes, ref, side, "policy", expectAbsent)
-	snapshot.Role, snapshot.RoleState, snapshot.PolicyState = role, roleState, policyState
+	policyState, statements, policyIssue := readDocument(change, attributes, ref, side, expectAbsent)
+	snapshot.Role, snapshot.RoleState, snapshot.PolicyState, snapshot.Statements = role, roleState, policyState, statements
 	if roleIssue != nil {
 		issues = append(issues, *roleIssue)
 	}
 	if policyIssue != nil {
 		issues = append(issues, *policyIssue)
 	}
-	if (len(raw) > 0 && attributeError != nil) || (expectAbsent && attributes != nil) {
-		issues = append(issues, Issue{Ref: ref + "/" + side, Reason: "snapshot is inconsistent with Terraform actions or is malformed"})
+	if snapshotIssue != nil {
+		issues = append(issues, *snapshotIssue)
 		if !withhold(snapshot.RoleState) {
 			snapshot.Role, snapshot.RoleState = "", "invalid"
 		}
@@ -319,19 +338,45 @@ func readSnapshot(change map[string]json.RawMessage, ref, side string, expectAbs
 		snapshot.Role, snapshot.RoleState = "", "invalid"
 		issues = append(issues, Issue{Ref: snapshot.RoleRef, Reason: "expected a nonempty IAM role name"})
 	}
-	if policyState == "known" {
-		statements, issue := parsePolicy(policy)
-		switch {
-		case issue != nil:
-			snapshot.PolicyState = "unsupported"
-			issues = append(issues, Issue{Ref: snapshot.PolicyRef + issue.Ref, Reason: issue.Reason})
-		case len(statements) == 0:
-			snapshot.PolicyState = "empty"
-		default:
-			snapshot.Statements = statements
-		}
-	}
 	return snapshot, issues
+}
+
+func supportedActions(change resourceChange) []string {
+	var actions []string
+	_ = json.Unmarshal(change.Change["actions"], &actions)
+	switch {
+	case len(actions) == 1 && slices.Contains([]string{"create", "delete", "update", "no-op"}, actions[0]),
+		slices.Equal(actions, []string{"create", "delete"}),
+		slices.Equal(actions, []string{"delete", "create"}):
+		return actions
+	default:
+		return nil
+	}
+}
+
+func snapshotValues(raw json.RawMessage, ref string, expectAbsent bool) (map[string]json.RawMessage, *Issue) {
+	var attributes map[string]json.RawMessage
+	err := json.Unmarshal(raw, &attributes)
+	if (len(raw) > 0 && err != nil) || (expectAbsent && attributes != nil) {
+		return attributes, &Issue{Ref: ref, Reason: "snapshot is inconsistent with Terraform actions or is malformed"}
+	}
+	return attributes, nil
+}
+
+func readDocument(change, attributes map[string]json.RawMessage, ref, side string, expectAbsent bool) (string, []Statement, *Issue) {
+	document, state, issue := readAttribute(change, attributes, ref, side, "policy", expectAbsent)
+	if state != "known" {
+		return state, nil, issue
+	}
+	statements, issue := parsePolicy(document)
+	if issue != nil {
+		issue.Ref = ref + "/" + side + "/policy" + issue.Ref
+		return "unsupported", nil, issue
+	}
+	if len(statements) == 0 {
+		return "empty", nil, nil
+	}
+	return state, statements, nil
 }
 
 func readAttribute(change, attributes map[string]json.RawMessage, ref, side, field string, expectAbsent bool) (string, string, *Issue) {
