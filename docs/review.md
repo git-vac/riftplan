@@ -1,0 +1,56 @@
+# Review contract
+
+`riftplan review --plan plan.json --inventory workloads.json [--format markdown|json]` writes the review to stdout. Markdown is the default. Both formats come from the same analysis. File or input errors produce an invalid review when an output format is available. Syntax and write errors go to stderr and exit 2.
+
+## Inputs
+
+Use the plan JSON from `terraform show -json saved.tfplan` (format 1.x). Save a normal, complete plan for the configuration under review. Terraform plan files can contain sensitive data. The review uses locations and supported grants as evidence and withholds role and policy attributes marked sensitive; Terraform marks these separately from their values. Keep the plan in an appropriate location.
+
+The inventory is a JSON object with a `workloads` array. Use the exact IAM role name from the resource’s `role` attribute, including capitalization. Each entry declares a workload name and an `approved` array of action and ARN pairs. An empty approved array authorizes no newly added scope. The role name must identify one workload across the supplied plan and inventory. If deploying to accounts with colliding role names, review them with separate plans and inventories.
+
+```json
+{
+  "workloads": [
+    {
+      "workload": "billing exporter",
+      "role": "billing-exporter",
+      "approved": [
+        {"action": "s3:GetObject", "resource": "arn:aws:s3:::example-billing-ledger/daily-reports/*"}
+      ]
+    }
+  ]
+}
+```
+
+## Supported semantics
+
+- Each comparison covers one managed `aws_iam_role_policy` plan entry and one resolved role. A move to another role is compared as removal for the old role and addition for the new role. Role names must be literal IAM names.
+- `policy` must be a JSON string containing a policy document with `Version` set to `2012-10-17` and `Statement` as an array or single object. Each statement must use `Effect: Allow`, `Action`, and `Resource`. A string or nonempty array is accepted for either list. Optional string `Id` and `Sid` fields are ignored in the comparison.
+- Supported actions are case-insensitive `s3:ListBucket` for a literal bucket ARN and `s3:GetObject` for an object ARN. Mixed statements can contain both resource types. Each action and each ARN must have at least one compatible counterpart. Bucket and object names are case-sensitive.
+- ARNs use the commercial `arn:aws:s3:::` partition. Bucket names are literal, 3–63 lowercase ASCII letters, digits, dots, and hyphens, beginning and ending with a letter or digit and with no adjacent dots. Literal object keys use ASCII letters, digits, dots, underscores, slashes, and hyphens. Riftplan preserves slashes and dots literally. It does not validate all AWS naming or deployment rules.
+- A wildcard is allowed as the entire object part (`bucket/*`) or as a single final `*` after a literal key prefix ending with `/` (`bucket/reports/*`). These match all object keys under the corresponding literal prefix, including nested keys. `reports/*` excludes `reports-old/*` and the key `reports`. Other wildcard positions, global `*`, `?`, variables, conditions, denies, `NotAction`, `NotResource`, and principal fields make the affected comparison incomplete.
+- Order, JSON whitespace, duplicate grants and grants contained by a broader grant do not affect the permission set. A delta can have an `except` list of literal or prefix ARNs. For example, widening from `reports/daily/*` to `reports/*` adds `reports/*` except `reports/daily/*`. Outside-intent scope subtracts both the prior coverage and all approved coverage.
+
+Riftplan compares additions against the inventory. Existing out-of-inventory permissions are outside this review. A new allowance from one inline policy may already be granted by another policy. The report describes the analyzed policy’s allowance and cannot establish effective AWS access or role-wide net access. Bucket policies, permission boundaries, SCPs, session policies, attached policies, and other resources stay outside the model. Plan entries outside coverage are listed for context; they do not invalidate a comparison of the listed inline policies. A plan with no supported entries has no comparisons even if the review completes.
+
+## Plan states and evidence
+
+Create and delete have an explicit absent side. An empty `Statement` array has zero grants in the model. A missing or null required attribute, empty policy string, unknown value, sensitive value, or unsupported construct produces uncertainty. Terraform `no-op` is shown separately from the semantic result, so an update containing equivalent policy text still shows an unchanged permission set. An ownership problem can leave the policy delta confirmed while inventory intent stays undetermined. Terraform’s incomplete flag or deferred changes make the overall review incomplete while preserving confirmed findings.
+
+The JSON result has `schema_version: 1`. Its status is `complete`, `incomplete`, or `invalid`. Top-level `outside_approved` records whether there is a **confirmed** new allowance outside inventory. Each comparison has separate `policy_change` and `intent` fields, alongside `coverage`, scoped deltas and issues. An addition can have `policy_change: "widened"` and `intent: "within_approved"`.
+
+- `plan#/resource_changes/0/change/before/policy` means follow the JSON Pointer starting from the plan root.
+- `#/Statement/0` under that snapshot is relative to the **decoded policy string**. An issue can concatenate both pointers, for example `plan#/resource_changes/0/change/after/policy#/Statement/1/Condition`.
+- `inventory#/workloads/0` points to the owner’s entry. Follow `/approved/0` from that entry to inspect a specific allowance.
+
+In the billing example, the before statement grants `daily-reports/*`, the second after statement adds `archived-invoices/*`, and the approved entry has only the daily scope.
+
+## Mixed CI result
+
+```sh
+./riftplan review --plan examples/mixed.plan.json --inventory examples/workloads.json --format json > mixed.json
+```
+
+This example exits **2**. The first policy has a confirmed new allowance outside inventory. Terraform metadata marks the second policy unknown. The JSON has `status: "incomplete"` and `outside_approved: true`, so CI can distinguish confirmed findings from unknowns in a single review.
+
+[Terraform plan format](https://developer.hashicorp.com/terraform/internals/json-format) · [IAM resource patterns](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_resource.html) · [S3 permissions and ARN types](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-with-s3-policy-actions.html)

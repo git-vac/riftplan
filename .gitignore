@@ -1,0 +1,8 @@
+/riftplan
+/riftplan.exe
+/dist/
+/.coverage*
+**/.terraform/
+*.tfplan
+*.tfstate
+*.tfstate.*
