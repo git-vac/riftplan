@@ -1,0 +1,35 @@
+{
+  "version": 4,
+  "terraform_version": "1.12.2",
+  "serial": 1,
+  "lineage": "6fb1d903-bff9-414e-bee9-b7dbad389315",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_iam_policy",
+      "name": "archive",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "arn": "arn:aws:iam::123456789012:policy/billing/billing-archive",
+            "attachment_count": 0,
+            "description": "",
+            "id": "arn:aws:iam::123456789012:policy/billing/billing-archive",
+            "name": "billing-archive",
+            "name_prefix": "",
+            "path": "/billing/",
+            "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::example-billing-ledger/archived-invoices/*\"}]}",
+            "policy_id": "ANPAXXXXXXXXXXXXXXXX",
+            "tags": {},
+            "tags_all": {}
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    }
+  ],
+  "check_results": null
+}
