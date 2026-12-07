@@ -137,6 +137,20 @@ func TestTrustMixedAndS3Context(t *testing.T) {
 	}
 }
 
+func TestTrustS3ContextRequiresRoleOnBothSides(t *testing.T) {
+	document := trustDocument("StringEquals", exampleSubjectPrefix+"main")
+	deletion := managedResource("aws_iam_role", role, []string{"delete"},
+		map[string]any{"name": role, "assume_role_policy": document}, nil)
+	inlineDocument := policy(statement("s3:GetObject", daily))
+	inline := update(inlineDocument, inlineDocument)
+	report := Analyze(plan(deletion, inline), example(t, "trust-workloads.json"))
+	result := report.TrustReviews[0]
+	if report.ExitCode() != ExitClean || result.PolicyChange != "narrowed" ||
+		result.S3Context.Coverage != "no_verified_unchanged_sources" {
+		t.Fatalf("reported surviving S3 context for a deleted role: %+v", result)
+	}
+}
+
 func trustDocument(operator string, subjects ...string) string {
 	conditions := map[string]any{"StringEquals": map[string]any{githubIssuer + ":aud": stsAudience}}
 	if operator == "StringEquals" {

@@ -22,7 +22,7 @@ consumer="$work/consumer"
 git init -q -b main "$consumer"
 git -C "$consumer" config user.name "Riftplan fixture"
 git -C "$consumer" config user.email "fixture@example.com"
-mkdir -p "$consumer/.github/riftplan" "$consumer/.github/workflows" "$consumer/.riftplan"
+mkdir -p "$consumer/.github/riftplan" "$consumer/.github/workflows"
 cp "$source_repo/examples/trust-workloads.json" "$consumer/workloads.json"
 cp "$source_repo/examples/consumer/review-plan.sh" "$consumer/.github/riftplan/"
 cp "$source_repo/examples/consumer/pull-request.yml" "$consumer/.github/workflows/terraform-review.yml"
@@ -32,6 +32,7 @@ base=$(git -C "$consumer" rev-parse HEAD)
 
 for scenario in approved broader unknown; do
   git -C "$consumer" switch -q -c "$scenario" "$base"
+  mkdir -p "$consumer/.riftplan"
   cp "$source_repo/examples/trust-$scenario.plan.json" "$consumer/.riftplan/plan.json"
   git -C "$consumer" add .riftplan/plan.json
   git -C "$consumer" commit -qm "Add synthetic $scenario plan"
@@ -71,6 +72,8 @@ run_case broader 1 'Newly trusted GitHub identity outside approved intent' 2
 run_case unknown 2 'assume_role_policy is unknown at plan time' 3
 run_case self-approval 1 'Newly trusted GitHub identity outside approved intent' 4
 cmp "$work/broader.md" "$work/self-approval.md"
+test "$(git -C "$runner" rev-parse HEAD)" = "$base"
+test -z "$(git -C "$runner" status --porcelain)"
 
 # Establish that the edit would approve the broader plan if the check used it.
 "$binary" review --plan "$work/plan.json" --inventory "$work/edited-inventory.json" --format markdown > "$work/untrusted.md"

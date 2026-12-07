@@ -76,7 +76,11 @@ func (r *Report) reviewTrust(changes []plannedResource, inventory inventoryFile)
 		if !reviewed {
 			continue
 		}
-		result.S3Context = r.trustS3Context(result.Role)
+		contextRole := ""
+		if result.Before.Role == result.Role && result.After.Role == result.Role {
+			contextRole = result.Role
+		}
+		result.S3Context = r.trustS3Context(contextRole)
 		r.TrustReviews = append(r.TrustReviews, result)
 		r.record(len(result.OutsideApproved) > 0, result.Issues)
 	}
