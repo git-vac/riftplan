@@ -1,0 +1,46 @@
+name: Review Terraform plan
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      RIFTPLAN_SHA256: ${{ vars.RIFTPLAN_0_2_0_LINUX_AMD64_SHA256 }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          # Retain the read-only token for fetching the PR ref in private repositories.
+          persist-credentials: true
+      - name: Review synthetic fixture plan
+        shell: bash
+        run: |
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -f -- "$work/plan.json" "$work/package.tar.gz" "$work/riftplan"; rmdir -- "$work"' EXIT
+
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RIFTPLAN_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          test "$(git rev-parse HEAD)" = "$BASE_SHA"
+          git fetch --no-tags --depth=1 origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          git --no-replace-objects show "$HEAD_SHA:.riftplan/plan.json" > "$work/plan.json"
+
+          curl --fail --silent --show-error --location \
+            https://github.com/git-vac/riftplan/releases/download/v0.2.0/riftplan_v0.2.0_linux_amd64.tar.gz \
+            --output "$work/package.tar.gz"
+          printf '%s  %s\n' "$RIFTPLAN_SHA256" "$work/package.tar.gz" | sha256sum --strict --check --status
+          tar -xzf "$work/package.tar.gz" -C "$work" riftplan
+          test "$("$work/riftplan" --version)" = "riftplan v0.2.0"
+          bash .github/riftplan/review-plan.sh "$work/riftplan" "$work/plan.json" "$PWD" "$BASE_SHA"
