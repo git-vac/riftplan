@@ -23,6 +23,7 @@ type Report struct {
 	OutsideApproved bool                  `json:"outside_approved"`
 	Reviews         []PolicyReview        `json:"reviews"`
 	ManagedPolicies []ManagedPolicyReview `json:"managed_policy_reviews,omitempty"`
+	TrustReviews    []TrustReview         `json:"trust_reviews,omitempty"`
 	OutsideCoverage []Excluded            `json:"outside_coverage"`
 	Issues          []Issue               `json:"issues"`
 }
@@ -121,17 +122,19 @@ func Analyze(planData, inventoryData []byte) Report {
 	if len(report.Issues) > 0 {
 		report.Status = "incomplete"
 	}
-	var managed []managedChange
+	var managed, trust []plannedResource
 	for i, change := range changes {
 		ref := fmt.Sprintf("plan#/resource_changes/%d", i)
 		switch {
 		case change.Mode == "managed" && change.Type == "aws_iam_role_policy":
 			for _, result := range reviewChange(change, ref, inventory) {
 				report.Reviews = append(report.Reviews, result)
-				report.record(result.Outcome)
+				report.record(len(result.OutsideApproved) > 0, result.Issues)
 			}
 		case change.Mode == "managed" && (change.Type == "aws_iam_policy" || change.Type == "aws_iam_role_policy_attachment"):
-			managed = append(managed, managedChange{resourceChange: change, ref: ref + "/change"})
+			managed = append(managed, plannedResource{resourceChange: change, ref: ref + "/change"})
+		case change.Mode == "managed" && change.Type == "aws_iam_role":
+			trust = append(trust, plannedResource{resourceChange: change, ref: ref + "/change"})
 		default:
 			report.OutsideCoverage = append(report.OutsideCoverage, Excluded{
 				Address: change.Address, Ref: ref,
@@ -140,12 +143,13 @@ func Analyze(planData, inventoryData []byte) Report {
 		}
 	}
 	report.reviewManaged(managed, inventory)
+	report.reviewTrust(trust, inventory)
 	return report
 }
 
-func (r *Report) record(result Outcome) {
-	r.OutsideApproved = r.OutsideApproved || len(result.OutsideApproved) > 0
-	if len(result.Issues) > 0 {
+func (r *Report) record(outside bool, issues []Issue) {
+	r.OutsideApproved = r.OutsideApproved || outside
+	if len(issues) > 0 {
 		r.Status = "incomplete"
 	}
 }
@@ -234,16 +238,7 @@ func (result *Outcome) compareGrants(before, after []Permission, noOp bool, ref 
 	}
 	result.Coverage = "policy_delta"
 	result.Added, result.Removed = added, removed
-	switch {
-	case len(added) > 0 && len(removed) > 0:
-		result.PolicyChange = "widened_and_narrowed"
-	case len(added) > 0:
-		result.PolicyChange = "widened"
-	case len(removed) > 0:
-		result.PolicyChange = "narrowed"
-	default:
-		result.PolicyChange = "unchanged"
-	}
+	result.PolicyChange = classifyChange(len(added), len(removed))
 	if len(added) == 0 {
 		result.Intent = "not_applicable"
 	}
@@ -263,6 +258,19 @@ func (result *Outcome) compareGrants(before, after []Permission, noOp bool, ref 
 	}
 }
 
+func classifyChange(added, removed int) string {
+	switch {
+	case added > 0 && removed > 0:
+		return "widened_and_narrowed"
+	case added > 0:
+		return "widened"
+	case removed > 0:
+		return "narrowed"
+	default:
+		return "unchanged"
+	}
+}
+
 func grantsForRole(side Snapshot, role string) []Permission {
 	if side.Role == role {
 		return statementGrants(side.Statements)
@@ -279,24 +287,33 @@ func statementGrants(statements []Statement) []Permission {
 }
 
 func (result *Outcome) resolveOwner(role string, inventory inventoryFile) {
+	entry, ref, issue := findOwner(role, inventory)
+	if issue != nil {
+		result.Issues = append(result.Issues, *issue)
+		return
+	}
+	result.Inventory = &InventoryEvidence{Ref: ref, Workload: entry.Workload, Approved: entry.Approved}
+}
+
+func findOwner(role string, inventory inventoryFile) (*inventoryEntry, string, *Issue) {
 	var matches []string
-	var owner *InventoryEvidence
+	var owner *inventoryEntry
 	for i, entry := range inventory.Workloads {
 		if entry.Role == role {
 			ref := fmt.Sprintf("inventory#/workloads/%d", i)
 			matches = append(matches, ref)
-			owner = &InventoryEvidence{Ref: ref, Workload: entry.Workload, Approved: entry.Approved}
+			owner = &inventory.Workloads[i]
 		}
 	}
 	switch len(matches) {
 	case 0:
-		result.Issues = append(result.Issues, Issue{Ref: "inventory#/workloads", Reason: "missing workload mapping for this role"})
+		return nil, "", &Issue{Ref: "inventory#/workloads", Reason: "missing workload mapping for this role"}
 	case 1:
-		result.Inventory = owner
+		return owner, matches[0], nil
 	default:
-		result.Issues = append(result.Issues, Issue{
+		return nil, "", &Issue{
 			Ref: "inventory#/workloads", Reason: "ambiguous role mapping at " + strings.Join(matches, ", "),
-		})
+		}
 	}
 }
 

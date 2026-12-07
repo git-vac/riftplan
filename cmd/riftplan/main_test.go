@@ -48,9 +48,16 @@ func TestBinaryReview(t *testing.T) {
 		{"attachment JSON", filepath.Join(examples, "attachment.plan.json"), "json", "complete", "plan#/resource_changes/0/change/after/policy", 1, true},
 		{"attachment unknown", filepath.Join(examples, "attachment-unknown.plan.json"), "json", "incomplete", "policy_arn is unknown at plan time", 2, false},
 		{"attachment equivalence", equivalent, "markdown", "", "No semantic change in the supported managed-policy allowances", 0, false},
+		{"GitHub trust widening", filepath.Join(examples, "trust-broader.plan.json"), "markdown", "", "Newly trusted GitHub identity outside approved intent", 1, true},
+		{"GitHub trust approved", filepath.Join(examples, "trust-approved.plan.json"), "json", "complete", "within_approved", 0, false},
+		{"GitHub trust unknown", filepath.Join(examples, "trust-unknown.plan.json"), "json", "incomplete", "assume_role_policy is unknown at plan time", 2, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := exec.Command(binary, "review", "--plan", tt.path, "--inventory", inventory, "--format", tt.format)
+			inputInventory := inventory
+			if strings.HasPrefix(tt.name, "GitHub trust") {
+				inputInventory = filepath.Join(examples, "trust-workloads.json")
+			}
+			cmd := exec.Command(binary, "review", "--plan", tt.path, "--inventory", inputInventory, "--format", tt.format)
 			data, err := cmd.Output()
 			exit := 0
 			if err != nil {

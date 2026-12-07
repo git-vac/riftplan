@@ -2,9 +2,9 @@
 
 # Riftplan
 
-Review a Terraform IAM change offline. Riftplan shows how inline policies and managed policy attachments change S3 permissions for a workload, and whether the new scope exceeds its approved inventory.
+Review a Terraform IAM change offline. Riftplan compares GitHub Actions role trust and S3 allowances against approved workload intent.
 
-> A new attachment would let the billing exporter call `s3:GetObject` on the `archived-invoices/` prefix. The policy document stays unchanged. Its approved inventory entry covers `daily-reports/` only.
+> The billing exporter’s role would trust any branch of the same GitHub repository. The inventory approves `main` and `release`. A token with the branch subject for `riftplan-review-branch` would match the new trust. The same plan shows the role retains `s3:GetObject` on `daily-reports/*`.
 
 ## Quickstart
 
@@ -12,11 +12,11 @@ From the repository root, build with Go 1.25 and run it against the example inpu
 
 ```sh
 go build -o riftplan ./cmd/riftplan
-./riftplan review --plan examples/attachment.plan.json --inventory examples/workloads.json > review.md
-./riftplan review --plan examples/attachment.plan.json --inventory examples/workloads.json --format json > review.json
+./riftplan review --plan examples/trust-broader.plan.json --inventory examples/trust-workloads.json > review.md
+./riftplan review --plan examples/trust-broader.plan.json --inventory examples/trust-workloads.json --format json > review.json
 ```
 
-Both reviews exit **1** because the new attachment adds a scope outside declared intent. Open `review.md` or read the [generated attachment review](examples/attachment.review.md). On Windows, build to `riftplan.exe` and invoke `./riftplan.exe`.
+Both reviews exit **1** because the new trust adds an identity outside approval. Open `review.md` or read the [generated trust review](examples/trust-broader.review.md). On Windows, build to `riftplan.exe` and invoke `./riftplan.exe`.
 
 | Exit | Meaning |
 | --- | --- |
@@ -24,6 +24,6 @@ Both reviews exit **1** because the new attachment adds a scope outside declared
 | 1 | Completed with new scope outside approved intent. |
 | 2 | Incomplete, invalid, or a CLI error. Any confirmed findings remain in the report. |
 
-Riftplan compares unconditional `s3:GetObject` and `s3:ListBucket` allows. Managed-policy reviews combine the supported attachments visible in the plan for each role. Effective AWS access depends on additional policies and controls. The binary and tests run without Terraform, AWS credentials, or an AWS account.
+Riftplan supports GitHub Actions branch subjects and unconditional S3 `GetObject` and `ListBucket` allows. Effective AWS access depends on additional policies and controls. The CLI and tests run without Terraform or AWS credentials.
 
-[Input schema, policy grammar, evidence and mixed-result example](docs/review.md) · [Terraform fixture and provenance](examples/README.md)
+[Run as a PR check](examples/consumer/README.md) · [Review contract](docs/review.md) · [Terraform fixtures](examples/README.md)

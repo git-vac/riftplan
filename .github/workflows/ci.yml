@@ -26,9 +26,36 @@ jobs:
       - run: go build -trimpath -o riftplan ./cmd/riftplan
       - name: Check generated reviews
         run: |
-          for example in widening attachment; do
+          for example in widening attachment trust-broader; do
             status=0
-            ./riftplan review --plan "examples/$example.plan.json" --inventory examples/workloads.json > review.md || status=$?
+            inventory=examples/workloads.json
+            if [[ "$example" == trust-broader ]]; then inventory=examples/trust-workloads.json; fi
+            ./riftplan review --plan "examples/$example.plan.json" --inventory "$inventory" > review.md || status=$?
             test "$status" -eq 1
             diff -u "examples/$example.review.md" review.md
           done
+  consumer:
+    name: Verify the consumer check in a clean repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Build and verify the release-format candidate
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p dist/package
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+            -ldflags "-X main.version=v0.2.0-candidate.$SOURCE_SHA" -o dist/package/riftplan ./cmd/riftplan
+          tar -czf dist/riftplan-candidate-linux-amd64.tar.gz -C dist/package riftplan
+          for script in examples/consumer/*.sh; do bash -n "$script"; done
+          bash examples/consumer/verify.sh "$PWD/dist/riftplan-candidate-linux-amd64.tar.gz" "$SOURCE_SHA"
