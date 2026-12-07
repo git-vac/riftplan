@@ -147,7 +147,7 @@ func TestOwnershipCoverageAndMixedResults(t *testing.T) {
 	change := update(policy(), policy(statement("s3:GetObject", archive)))
 	for _, inventoryData := range [][]byte{
 		[]byte(`{"workloads":[]}`),
-		marshal(map[string]any{"workloads": []inventoryEntry{{"first", role, []Permission{}}, {"second", role, []Permission{}}}}),
+		marshal(map[string]any{"workloads": []inventoryEntry{{Workload: "first", Role: role, Approved: []Permission{}}, {Workload: "second", Role: role, Approved: []Permission{}}}}),
 	} {
 		report = Analyze(plan(change), inventoryData)
 		result := report.Reviews[0]
@@ -168,8 +168,8 @@ func TestRoleReplacement(t *testing.T) {
 	nested["actions"] = []string{"delete", "create"}
 	nested["after"].(map[string]any)["role"] = "new-billing-exporter"
 	entries := []inventoryEntry{
-		{"old exporter", role, []Permission{}},
-		{"new exporter", "new-billing-exporter", []Permission{{"s3:GetObject", daily}}},
+		{Workload: "old exporter", Role: role, Approved: []Permission{}},
+		{Workload: "new exporter", Role: "new-billing-exporter", Approved: []Permission{{"s3:GetObject", daily}}},
 	}
 	report := Analyze(plan(change), marshal(map[string]any{"workloads": entries}))
 	if report.ExitCode() != 0 || len(report.Reviews) != 2 || report.Reviews[0].PolicyChange != "narrowed" ||
@@ -275,5 +275,5 @@ func plan(changes ...map[string]any) []byte {
 }
 
 func inventory(name string, permissions []Permission) []byte {
-	return marshal(map[string]any{"workloads": []inventoryEntry{{"billing exporter", name, permissions}}})
+	return marshal(map[string]any{"workloads": []inventoryEntry{{Workload: "billing exporter", Role: name, Approved: permissions}}})
 }

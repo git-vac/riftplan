@@ -43,7 +43,7 @@ type ManagedDocument struct {
 	Statements []Statement `json:"statements,omitempty"`
 }
 
-type managedChange struct {
+type plannedResource struct {
 	resourceChange
 	ref string
 }
@@ -71,7 +71,7 @@ type attachedRole struct {
 
 var customerPolicyARN = regexp.MustCompile(`^arn:aws:iam::[0-9]{12}:policy/([A-Za-z0-9+=,.@_-]+/)*[A-Za-z0-9+=,.@_-]+$`)
 
-func (r *Report) reviewManaged(changes []managedChange, inventory inventoryFile) {
+func (r *Report) reviewManaged(changes []plannedResource, inventory inventoryFile) {
 	beforeDocuments := map[string][]documentSnapshot{}
 	afterDocuments := map[string][]documentSnapshot{}
 	for _, change := range changes {
@@ -151,7 +151,7 @@ func (r *Report) reviewManaged(changes []managedChange, inventory inventoryFile)
 			}
 		}
 		r.ManagedPolicies = append(r.ManagedPolicies, group.ManagedPolicyReview)
-		r.record(group.Outcome)
+		r.record(len(group.OutsideApproved) > 0, group.Issues)
 	}
 	for _, change := range changes {
 		if change.Type == "aws_iam_policy" && !usedDocuments[change.ref] {
@@ -186,7 +186,7 @@ func (group *attachedRole) addSide(side attachmentSide) []Permission {
 	return nil
 }
 
-func readManagedPolicy(change managedChange) (documentSnapshot, documentSnapshot) {
+func readManagedPolicy(change plannedResource) (documentSnapshot, documentSnapshot) {
 	actions := supportedActions(change.resourceChange)
 	readSide := func(side string) documentSnapshot {
 		path := change.ref + "/" + side
@@ -240,7 +240,7 @@ func readManagedPolicy(change managedChange) (documentSnapshot, documentSnapshot
 	return before, after
 }
 
-func readAttachmentSide(change managedChange, side string, actions []string) attachmentSide {
+func readAttachmentSide(change plannedResource, side string, actions []string) attachmentSide {
 	path := change.ref + "/" + side
 	absent := absentOnSide(actions, side)
 	attributes, snapshotIssue := snapshotValues(change.Change[side], path, absent)

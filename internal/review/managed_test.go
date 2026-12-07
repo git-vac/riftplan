@@ -61,8 +61,8 @@ func TestSharedManagedPolicyUpdate(t *testing.T) {
 	billing := attachment("billing", "no-op", attached(role, archiveARN), attached(role, archiveARN))
 	reader := attachment("reader", "no-op", attached(secondRole, archiveARN), attached(secondRole, archiveARN))
 	entries := []inventoryEntry{
-		{"billing exporter", role, []Permission{{"s3:GetObject", daily}}},
-		{"archive reader", secondRole, []Permission{{"s3:GetObject", archive}}},
+		{Workload: "billing exporter", Role: role, Approved: []Permission{{"s3:GetObject", daily}}},
+		{Workload: "archive reader", Role: secondRole, Approved: []Permission{{"s3:GetObject", archive}}},
 	}
 	report := Analyze(plan(doc, billing, reader), marshal(map[string]any{"workloads": entries}))
 	if report.ExitCode() != 1 || len(report.ManagedPolicies) != 2 || !report.OutsideApproved {

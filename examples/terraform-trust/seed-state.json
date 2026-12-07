@@ -1,0 +1,60 @@
+{
+  "version": 4,
+  "terraform_version": "1.12.2",
+  "serial": 1,
+  "lineage": "ed94c1ba-444f-473c-8e98-5cc05f1f2483",
+  "outputs": {},
+  "resources": [
+    {
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "billing_exporter",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "billing-exporter",
+            "arn": "arn:aws:iam::123456789012:role/billing-exporter",
+            "name": "billing-exporter",
+            "name_prefix": "",
+            "path": "/",
+            "create_date": "2025-01-01T00:00:00Z",
+            "description": "",
+            "force_detach_policies": false,
+            "max_session_duration": 3600,
+            "permissions_boundary": "",
+            "unique_id": "AROAXXXXXXXXXXXXXXXX",
+            "managed_policy_arns": [],
+            "inline_policy": [],
+            "tags": {},
+            "tags_all": {},
+            "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":[\"repo:example-org/billing-exporter:ref:refs/heads/main\"]}}}]}"
+          },
+          "sensitive_attributes": []
+        }
+      ]
+    },
+    {
+      "mode": "managed",
+      "type": "aws_iam_role_policy",
+      "name": "billing_exporter",
+      "provider": "provider[\"registry.terraform.io/hashicorp/aws\"]",
+      "instances": [
+        {
+          "schema_version": 0,
+          "attributes": {
+            "id": "billing-exporter:billing-exporter-read",
+            "name": "billing-exporter-read",
+            "name_prefix": "",
+            "role": "billing-exporter",
+            "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::example-billing-ledger/daily-reports/*\"}]}"
+          },
+          "sensitive_attributes": [],
+          "dependencies": ["aws_iam_role.billing_exporter"]
+        }
+      ]
+    }
+  ],
+  "check_results": null
+}

@@ -31,9 +31,10 @@ type inventoryFile struct {
 }
 
 type inventoryEntry struct {
-	Workload string       `json:"workload"`
-	Role     string       `json:"role"`
-	Approved []Permission `json:"approved"`
+	Workload         string       `json:"workload"`
+	Role             string       `json:"role"`
+	Approved         []Permission `json:"approved"`
+	ApprovedSubjects []string     `json:"approved_deployment_subjects,omitempty"`
 }
 
 var (
@@ -93,6 +94,11 @@ func readInventory(data []byte) (inventoryFile, error) {
 				return entries, fmt.Errorf("inventory: workloads[%d].approved[%d] needs a supported action and compatible S3 ARN", i, j)
 			}
 			entries.Workloads[i].Approved[j].Action = action
+		}
+		for j, subject := range entry.ApprovedSubjects {
+			if !validSubject(subject, true) {
+				return entries, fmt.Errorf("inventory: workloads[%d].approved_deployment_subjects[%d] needs a supported GitHub branch subject", i, j)
+			}
 		}
 	}
 	return entries, nil

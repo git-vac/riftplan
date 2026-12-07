@@ -1,0 +1,127 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.12.2",
+  "complete": true,
+  "errored": false,
+  "resource_changes": [
+    {
+      "address": "aws_iam_role.billing_exporter",
+      "mode": "managed",
+      "type": "aws_iam_role",
+      "name": "billing_exporter",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "update"
+        ],
+        "before": {
+          "arn": "arn:aws:iam::123456789012:role/billing-exporter",
+          "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Condition\":{\"StringEquals\":{\"token.actions.githubusercontent.com:aud\":\"sts.amazonaws.com\"},\"StringLike\":{\"token.actions.githubusercontent.com:sub\":[\"repo:example-org/billing-exporter:ref:refs/heads/main\"]}}}]}",
+          "create_date": "2025-01-01T00:00:00Z",
+          "description": "",
+          "force_detach_policies": false,
+          "id": "billing-exporter",
+          "inline_policy": [],
+          "managed_policy_arns": [],
+          "max_session_duration": 3600,
+          "name": "billing-exporter",
+          "name_prefix": "",
+          "path": "/",
+          "permissions_boundary": "",
+          "tags": {},
+          "tags_all": {},
+          "unique_id": "AROAXXXXXXXXXXXXXXXX"
+        },
+        "after": {
+          "arn": "arn:aws:iam::123456789012:role/billing-exporter",
+          "create_date": "2025-01-01T00:00:00Z",
+          "description": "",
+          "force_detach_policies": false,
+          "id": "billing-exporter",
+          "inline_policy": [],
+          "managed_policy_arns": [],
+          "max_session_duration": 3600,
+          "name": "billing-exporter",
+          "name_prefix": "",
+          "path": "/",
+          "permissions_boundary": "",
+          "tags": {},
+          "tags_all": {},
+          "unique_id": "AROAXXXXXXXXXXXXXXXX"
+        },
+        "after_unknown": {
+          "assume_role_policy": true,
+          "inline_policy": [],
+          "managed_policy_arns": [],
+          "tags": {},
+          "tags_all": {}
+        },
+        "before_sensitive": {
+          "inline_policy": [],
+          "managed_policy_arns": [],
+          "tags": {},
+          "tags_all": {}
+        },
+        "after_sensitive": {
+          "inline_policy": [],
+          "managed_policy_arns": [],
+          "tags": {},
+          "tags_all": {}
+        }
+      }
+    },
+    {
+      "address": "aws_iam_role_policy.billing_exporter",
+      "mode": "managed",
+      "type": "aws_iam_role_policy",
+      "name": "billing_exporter",
+      "provider_name": "registry.terraform.io/hashicorp/aws",
+      "change": {
+        "actions": [
+          "no-op"
+        ],
+        "before": {
+          "id": "billing-exporter:billing-exporter-read",
+          "name": "billing-exporter-read",
+          "name_prefix": "",
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::example-billing-ledger/daily-reports/*\"}]}",
+          "role": "billing-exporter"
+        },
+        "after": {
+          "id": "billing-exporter:billing-exporter-read",
+          "name": "billing-exporter-read",
+          "name_prefix": "",
+          "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::example-billing-ledger/daily-reports/*\"}]}",
+          "role": "billing-exporter"
+        },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {}
+      }
+    },
+    {
+      "address": "terraform_data.subject[0]",
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "subject",
+      "index": 0,
+      "provider_name": "terraform.io/builtin/terraform",
+      "change": {
+        "actions": [
+          "create"
+        ],
+        "before": null,
+        "after": {
+          "input": "repo:example-org/billing-exporter:ref:refs/heads/main",
+          "triggers_replace": null
+        },
+        "after_unknown": {
+          "id": true,
+          "output": true
+        },
+        "before_sensitive": false,
+        "after_sensitive": {}
+      }
+    }
+  ]
+}

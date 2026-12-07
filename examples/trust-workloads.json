@@ -1,0 +1,15 @@
+{
+  "workloads": [
+    {
+      "workload": "billing exporter",
+      "role": "billing-exporter",
+      "approved": [
+        {"action": "s3:GetObject", "resource": "arn:aws:s3:::example-billing-ledger/daily-reports/*"}
+      ],
+      "approved_deployment_subjects": [
+        "repo:example-org/billing-exporter:ref:refs/heads/main",
+        "repo:example-org/billing-exporter:ref:refs/heads/release"
+      ]
+    }
+  ]
+}

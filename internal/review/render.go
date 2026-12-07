@@ -21,8 +21,11 @@ func Render(out io.Writer, format string, report Report) error {
 	for _, issue := range report.Issues {
 		fmt.Fprintf(&md, "\n- %s\n", markdownIssue(issue))
 	}
-	if len(report.Reviews) == 0 && len(report.ManagedPolicies) == 0 {
+	if len(report.Reviews) == 0 && len(report.ManagedPolicies) == 0 && len(report.TrustReviews) == 0 {
 		fmt.Fprintln(&md, "\nNo supported inline role policies were reviewed.")
+	}
+	for _, result := range report.TrustReviews {
+		renderTrustReview(&md, result)
 	}
 	for _, result := range report.Reviews {
 		renderPolicy(&md, result)
